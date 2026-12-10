@@ -2026,6 +2026,7 @@ end
 
 --[=[
 	Repeatedly calls a Promise-returning function up to `times` number of times, until the returned Promise resolves.
+	`times` counts every call, including the first, and the function is always called at least once.
 
 	If the amount of retries is exceeded, the function will return the latest rejected Promise.
 
@@ -2061,7 +2062,7 @@ function Promise.retry(callback, times, ...)
 	local args, length = { ... }, select("#", ...)
 
 	return Promise.try(callback, ...):catch(function(...)
-		if times > 0 then
+		if times >= 2 then
 			return Promise.retry(callback, times - 1, unpack(args, 1, length))
 		else
 			return Promise.reject(...)
@@ -2071,7 +2072,8 @@ end
 
 --[=[
 	Repeatedly calls a Promise-returning function up to `times` number of times, waiting `seconds` seconds between each
-	retry, until the returned Promise resolves.
+	retry, until the returned Promise resolves. `times` counts every call, including the first, and the function is
+	always called at least once.
 
 	If the amount of retries is exceeded, the function will return the latest rejected Promise.
 
@@ -2090,7 +2092,7 @@ function Promise.retryWithDelay(callback, times, seconds, ...)
 	local args, length = { ... }, select("#", ...)
 
 	return Promise.try(callback, ...):catch(function(...)
-		if times > 0 then
+		if times >= 2 then
 			Promise.delay(seconds):await()
 
 			return Promise.retryWithDelay(callback, times - 1, seconds, unpack(args, 1, length))

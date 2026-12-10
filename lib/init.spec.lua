@@ -2324,6 +2324,38 @@ return function()
 			expect(promise:getStatus()).to.equal(Promise.Status.Rejected)
 			expect(promise._values[1]).to.equal("fail")
 		end)
+
+		it("should call the callback at most `times` times, and at least once", function()
+			for _, case in {
+				{ times = 3, calls = 3 },
+				{ times = 1.5, calls = 1 },
+				{ times = 1, calls = 1 },
+				{ times = 0, calls = 1 },
+			} do
+				local calls = 0
+				local promise = Promise.retry(function()
+					calls += 1
+					return Promise.reject("fail")
+				end, case.times)
+				promise:catch(function() end)
+
+				expect(calls).to.equal(case.calls)
+			end
+		end)
+
+		it("should retry when the callback throws", function()
+			local calls = 0
+			local promise = Promise.retry(function()
+				calls += 1
+				if calls < 3 then
+					error("fail")
+				end
+				return "ok"
+			end, 3)
+
+			expect(promise:getStatus()).to.equal(Promise.Status.Resolved)
+			expect(promise._values[1]).to.equal("ok")
+		end)
 	end)
 
 	describe("Promise.retryWithDelay", function()
@@ -2354,6 +2386,20 @@ return function()
 
 			expect(promise:getStatus()).to.equal(Promise.Status.Resolved)
 			expect(promise._values[1]).to.equal("ok")
+		end)
+
+		it("should call the callback at most `times` times, and retry when it throws", function()
+			local calls = 0
+			local promise = Promise.retryWithDelay(function()
+				calls += 1
+				error("fail")
+			end, 2, 1)
+			promise:catch(function() end)
+
+			advanceTime(3)
+
+			expect(calls).to.equal(2)
+			expect(promise:getStatus()).to.equal(Promise.Status.Rejected)
 		end)
 	end)
 

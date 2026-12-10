@@ -15,8 +15,10 @@
 - `Promise.all`, `some`, `any` and `race` no longer wait forever when an input is or becomes cancelled. A cancelled input counts as a failure with an `AlreadyCancelled` error; `race` ignores it unless every input is cancelled.
 - `Promise.some` with a `count` larger than the number of Promises, and `Promise.any({})`, now reject. They waited forever if every input resolved, or resolved with an empty result when the list was empty.
 - Cancelling a `Promise.defer` Promise now stops its executor: it no longer starts if cancelled first, and stops at its next yield otherwise (from evaera/roblox-lua-promise#104 by babypatrick100).
+- `Promise.retry` and `Promise.retryWithDelay` retry when the callback throws, instead of throwing out of the retry (from evaera/roblox-lua-promise#100 by Cody-Nelson). The callback now runs in its own thread, so a callback that yields no longer yields the caller of `retry`.
 
 ### Changed
+- **Behavior change:** `Promise.retry` and `Promise.retryWithDelay` call the callback at most `times` times, as documented. They called it `times + 1` times before, so code that relied on that needs one more. A `times` below 2 calls it once.
 - `Promise.defer` now uses `task.defer` instead of waiting for the next `Heartbeat`. This has *different behavior*: while the deferred code will still run at the end of the frame, it runs alongside other Lua wake-ups which moves its position in the frame. Also, if you call `Promise.defer` from inside of an already-deferred thread/Promise, the code will run after your current thread/Promise is finished, during the same frame, rather than on the *next* frame.
 - `Promise.delay` now wraps `task.delay`. This shouldn't result in any noticeable behavior changes, but changes in behavior are still possible as we don't have direct control over how Roblox's task scheduler works.
 
