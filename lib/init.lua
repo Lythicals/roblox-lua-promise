@@ -1704,8 +1704,11 @@ end
 
 function Promise.prototype:_resolve(...)
 	if self._status ~= Promise.Status.Started then
-		if Promise.is((...)) then
-			(...):_consumerCancelled(self)
+		-- A Promise handed to a cancelled Promise (e.g. returned by a handler that was already running) has no
+		-- one left to wait for it. Settled Promises leave it alone: other code may be using it.
+		local value = ...
+		if self._status == Promise.Status.Cancelled and getmetatable(value) == Promise then
+			value:_consumerCancelled(self)
 		end
 		return
 	end

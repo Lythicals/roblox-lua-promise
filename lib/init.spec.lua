@@ -874,6 +874,33 @@ return function()
 			expect(p2._status).to.equal(Promise.Status.Cancelled)
 		end)
 
+		it("should not cancel a promise passed to resolve after settling", function()
+			for _, settle in { "resolve", "reject" } do
+				local shared = Promise.new(function() end)
+
+				local promise = Promise.new(function(resolve, reject)
+					if settle == "resolve" then
+						resolve("first")
+					else
+						reject("first")
+					end
+					resolve(shared)
+				end)
+				promise:catch(function() end)
+
+				expect(shared:getStatus()).to.equal(Promise.Status.Started)
+			end
+
+			local resolveAgain
+			Promise.new(function(resolve)
+				resolveAgain = resolve
+				resolve("first")
+			end)
+			expect(function()
+				resolveAgain({ andThen = function() end })
+			end).never.to.throw()
+		end)
+
 		it("should close the promise thread", function()
 			local count = 0
 			local promise = Promise.new(function()
