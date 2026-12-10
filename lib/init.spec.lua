@@ -374,6 +374,20 @@ return function()
 		end)
 	end)
 
+	describe("Promise:timeout", function()
+		it("should reject with a TimedOut error naming the exact timeout", function()
+			local promise = Promise.new(function() end):timeout(1.5)
+			promise:catch(function() end)
+
+			advanceTime(2)
+
+			local err = promise._values[1]
+			expect(promise:getStatus()).to.equal(Promise.Status.Rejected)
+			expect(Promise.Error.isKind(err, Promise.Error.Kind.TimedOut)).to.equal(true)
+			expect(err.context:find("Timeout of 1.5 seconds exceeded", 1, true)).to.be.ok()
+		end)
+	end)
+
 	describe("Promise.resolve", function()
 		it("should immediately resolve with a value", function()
 			local promise = Promise.resolve(5, 6)

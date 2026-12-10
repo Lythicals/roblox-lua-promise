@@ -1259,7 +1259,7 @@ function Promise.prototype:timeout(seconds, rejectionValue)
 				kind = Error.Kind.TimedOut,
 				error = "Timed out",
 				context = string.format(
-					"Timeout of %d seconds exceeded.\n:timeout() called at:\n\n%s",
+					"Timeout of %s seconds exceeded.\n:timeout() called at:\n\n%s",
 					seconds,
 					traceback
 				),
