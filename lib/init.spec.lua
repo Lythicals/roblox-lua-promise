@@ -921,6 +921,78 @@ return function()
 			expect(callCount).to.equal(1)
 		end)
 
+		it("should cancel a Promise when other code stops its executor thread", function()
+			-- coroutine.finally is Roblox-only; elsewhere a stopped executor still leaves its Promise pending.
+			if not coroutine.finally then
+				return
+			end
+
+			for _, stop in { task.cancel, coroutine.close } do
+				local thread
+				local hookCalls = 0
+				local promise = Promise.new(function(_, _, onCancel)
+					onCancel(function()
+						hookCalls += 1
+					end)
+					thread = coroutine.running()
+					coroutine.yield()
+				end)
+				local consumer = promise:andThen(function() end)
+
+				stop(thread)
+
+				expect(promise:getStatus()).to.equal(Promise.Status.Cancelled)
+				expect(consumer:getStatus()).to.equal(Promise.Status.Cancelled)
+				expect(hookCalls).to.equal(1)
+			end
+
+			local deferredThread
+			local deferred = Promise.defer(function()
+				deferredThread = coroutine.running()
+				coroutine.yield()
+			end)
+			advanceTime()
+
+			task.cancel(deferredThread)
+
+			expect(deferred:getStatus()).to.equal(Promise.Status.Cancelled)
+
+			-- Stopped while a thenable's andThen yields, before it has subscribed.
+			local adoptingThread
+			local thenable = {
+				andThen = function()
+					coroutine.yield()
+				end,
+			}
+			local adopting = Promise.new(function(resolve)
+				adoptingThread = coroutine.running()
+				resolve(thenable)
+			end)
+
+			task.cancel(adoptingThread)
+
+			expect(adopting:getStatus()).to.equal(Promise.Status.Cancelled)
+		end)
+
+		it("should leave a Promise waiting on another when its executor thread is stopped", function()
+			if not coroutine.finally then
+				return
+			end
+
+			local thread
+			local inner = Promise.new(function() end)
+			local promise = Promise.new(function(resolve)
+				thread = coroutine.running()
+				resolve(inner)
+				coroutine.yield()
+			end)
+
+			task.cancel(thread)
+
+			expect(promise:getStatus()).to.equal(Promise.Status.Started)
+			expect(inner:getStatus()).to.equal(Promise.Status.Started)
+		end)
+
 		it("should propagate cancellations", function()
 			local promise = Promise.new(function() end)
 

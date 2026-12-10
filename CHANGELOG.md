@@ -21,6 +21,7 @@
 - `Promise.fromEvent` rejects and disconnects when its predicate errors or returns a non-boolean. The error used to be thrown into the event's thread, leaving the Promise pending and the connection open. Cancelling it after an event resolved it with a still-pending Promise no longer errors.
 - `Promise.Error.new` without `error` text, as in the `:timeout()` docs example, now uses "[This error has no error text.]" instead of "nil".
 - `:timeout()`'s error message keeps fractional seconds ("Timeout of 1.5 seconds exceeded", not "1 seconds").
+- A Promise whose executor thread is stopped by other code, with `task.cancel` or `coroutine.close`, is now cancelled instead of staying pending forever. A Promise already resolved with another Promise or a thenable keeps waiting on it. This uses `coroutine.finally`, so it only applies where that exists, such as Roblox.
 
 ### Changed
 - **Behavior change:** `Promise.retry` and `Promise.retryWithDelay` call the callback at most `times` times, as documented. They called it `times + 1` times before, so code that relied on that needs one more. A `times` below 2 calls it once.

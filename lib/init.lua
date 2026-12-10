@@ -277,6 +277,9 @@ local function isLibraryPromise(value)
 		or Promise.is(value) and type(value._status) == "string" and type(value._source) == "string"
 end
 
+-- Roblox only; elsewhere, such as Lune, a stopped executor still leaves its Promise pending.
+local coroutineFinally = (coroutine :: any).finally
+
 function Promise._new(traceback, callback, parent)
 	if parent ~= nil and not Promise.is(parent) then
 		error("Argument #2 to Promise.new must be a promise or nil", 2)
@@ -309,6 +312,9 @@ function Promise._new(traceback, callback, parent)
 
 		-- The function to run when/if this promise is cancelled.
 		_cancellationHook = nil,
+
+		-- Set once resolved with a Promise or thenable, which now decides how this one settles.
+		_adopting = false,
 
 		-- The "parent" of this promise in a promise chain. Required for
 		-- cancellation propagation upstream.
@@ -352,6 +358,11 @@ function Promise._new(traceback, callback, parent)
 			reject(result[1])
 		end
 	end)
+	if coroutineFinally then
+		coroutineFinally(self._thread, function(status)
+			self:_executorStopped(status)
+		end)
+	end
 
 	spawnNested(self._thread)
 
@@ -392,6 +403,10 @@ end
 
 	You must perform any cleanup code in the cancellation hook: any time your executor yields, it **may never resume**.
 	:::
+
+	If other code stops the executor thread, with `task.cancel` or `coroutine.close`, before it settles the Promise,
+	the Promise is cancelled. A Promise already resolved with another Promise or a thenable keeps waiting on that
+	instead. This needs `coroutine.finally`, so outside Roblox the Promise stays pending.
 
 	@param executor (resolve: (...: any) -> (), reject: (...: any) -> (), onCancel: (abortHandler?: () -> ()) -> boolean) -> ()
 	@return Promise
@@ -448,6 +463,11 @@ function Promise.defer(executor)
 				reject(result[1])
 			end
 		end)
+		if coroutineFinally then
+			coroutineFinally(deferredThread, function(status)
+				promise:_executorStopped(status)
+			end)
+		end
 
 		onCancel(function()
 			if executorHook then
@@ -1523,6 +1543,17 @@ function Promise.prototype:cancel()
 end
 
 --[[
+	An executor thread stopped by other code, with task.cancel or coroutine.close, can never resolve or reject, so this
+	Promise would stay pending and anything awaiting it would hang. Cancel it instead, unless it was already resolved
+	with a Promise it is waiting on. When cancel() closes the thread itself, this Promise is already cancelled.
+]]
+function Promise.prototype:_executorStopped(status)
+	if status == "cancelled" and self._status == Promise.Status.Started and not self._adopting then
+		self:cancel()
+	end
+end
+
+--[[
 	Used to decrease the number of consumers by 1, and if there are no more,
 	cancel this promise.
 ]]
@@ -1897,6 +1928,10 @@ function Promise.prototype:_resolve(...)
 
 			self:_reject(...)
 		end)
+
+		-- Settling is now up to chainedPromise, even if the executor is stopped. Not before andThen returns: a
+		-- thenable's andThen may yield before it subscribes, and the executor could be stopped in between.
+		self._adopting = true
 
 		if not ok then
 			self:_reject(promise)
