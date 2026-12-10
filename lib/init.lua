@@ -192,6 +192,47 @@ local function isEmpty(t)
 	return next(t) == nil
 end
 
+--[[
+	Executors, settle callbacks and awaiting threads start synchronously, so a chain that settles in one go nests a
+	thread resume per link, and Luau errors with "C stack overflow" at around 200. Past MAX_SYNC_DEPTH nested starts,
+	threads are queued instead and the outermost spawnNested starts them once the stack has unwound. The chain still
+	settles before the outermost call returns, but code running deeper than that sees the rest of it settle later.
+	The margin below Luau's limit leaves room for the caller's own nesting.
+]]
+local MAX_SYNC_DEPTH = 150
+local syncDepth = 0
+local overflow = {}
+local overflowLength = 0
+local draining = false
+
+local function spawnNested(callback, ...)
+	if syncDepth >= MAX_SYNC_DEPTH then
+		overflowLength += 1
+		overflow[overflowLength] = table.pack(callback, ...)
+		return
+	end
+
+	syncDepth += 1
+	task.spawn(callback, ...)
+	syncDepth -= 1
+
+	if syncDepth == 0 and not draining and overflowLength > 0 then
+		draining = true
+		local index = 1
+		while index <= overflowLength do
+			local queued = overflow[index]
+			overflow[index] = nil
+			index += 1
+			-- A queued executor thread is closed if its Promise was cancelled while it waited.
+			if type(queued[1]) ~= "thread" or coroutine.status(queued[1]) == "suspended" then
+				spawnNested(table.unpack(queued, 1, queued.n))
+			end
+		end
+		overflowLength = 0
+		draining = false
+	end
+end
+
 --[=[
 	An enum value used to represent the Promise's status.
 	@interface Status
@@ -303,7 +344,7 @@ function Promise._new(traceback, callback, parent)
 		end
 	end)
 
-	task.spawn(self._thread)
+	spawnNested(self._thread)
 
 	return self
 end
@@ -1546,7 +1587,7 @@ function Promise.prototype:awaitStatus()
 
 		self
 			:finally(function()
-				task.spawn(thread)
+				spawnNested(thread)
 			end)
 			-- The finally promise can propagate rejections, so we attach a catch handler to prevent the unhandled
 			-- rejection warning from appearing
@@ -1717,7 +1758,7 @@ function Promise.prototype:_resolve(...)
 
 	-- Spawned so that an error in one callback is reported without stopping the rest.
 	for _, callback in ipairs(self._queuedResolve) do
-		task.spawn(callback, ...)
+		spawnNested(callback, ...)
 	end
 
 	self:_finalize()
@@ -1734,7 +1775,7 @@ function Promise.prototype:_reject(...)
 	-- If there are any rejection handlers, call those!
 	if not isEmpty(self._queuedReject) then
 		for _, callback in ipairs(self._queuedReject) do
-			task.spawn(callback, ...)
+			spawnNested(callback, ...)
 		end
 	else
 		-- At this point, no one was able to observe the error.
@@ -1781,7 +1822,7 @@ function Promise.prototype:_finalize()
 		-- Purposefully not passing values to callbacks here, as it could be the
 		-- resolved values, or rejected errors. If the developer needs the values,
 		-- they should use :andThen or :catch explicitly.
-		task.spawn(callback, self._status)
+		spawnNested(callback, self._status)
 	end
 
 	self._queuedFinally = nil

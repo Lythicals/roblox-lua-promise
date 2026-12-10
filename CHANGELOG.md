@@ -5,6 +5,7 @@
 - `cancel()` called from inside a Promise's own executor (directly, or through `Promise.each`, `Promise.race` and the like) now finishes cancelling. Before, it threw "cannot close running coroutine" partway through, which was swallowed, leaving consumers pending and `finally` handlers uncalled.
 - `andThen` and `catch` handlers no longer run when their Promise is cancelled by a sibling handler while the parent is settling, as the docs promise.
 - An error while settling one consumer no longer stops the rest: sibling consumers still settle, `finally` handlers still run, and the error is reported instead of disappearing.
+- Chains of about 200 or more links that settle in one go (long `andThen` chains, `Promise.retry` and `Promise.fold` over many items, recursive Promise loops) no longer hit "C stack overflow" and hang. Past 150 nested starts, the remaining links are queued and started once the stack unwinds: the chain still settles before the outermost call returns, but code running inside it sees later links settle after it, not immediately.
 
 ### Changed
 - `Promise.defer` now uses `task.defer` instead of waiting for the next `Heartbeat`. This has *different behavior*: while the deferred code will still run at the end of the frame, it runs alongside other Lua wake-ups which moves its position in the frame. Also, if you call `Promise.defer` from inside of an already-deferred thread/Promise, the code will run after your current thread/Promise is finished, during the same frame, rather than on the *next* frame.

@@ -593,6 +593,78 @@ return function()
 				expect(finallyCalled).to.equal(true)
 			end
 		end)
+
+		it("should settle chains too long to settle in one stack", function()
+			local resolve
+			local promise = Promise.new(function(r)
+				resolve = r
+			end)
+			for _ = 1, 1000 do
+				promise = promise:andThen(function(value)
+					return value + 1
+				end)
+			end
+
+			resolve(0)
+
+			expect(promise:getStatus()).to.equal(Promise.Status.Resolved)
+			expect(promise._values[1]).to.equal(1000)
+		end)
+
+		it("should settle long chains of promises returned from handlers", function()
+			local function count(n)
+				if n == 0 then
+					return Promise.resolve("done")
+				end
+				return Promise.resolve():andThen(function()
+					return count(n - 1)
+				end)
+			end
+
+			local promise = count(1000)
+
+			expect(promise:getStatus()).to.equal(Promise.Status.Resolved)
+			expect(promise._values[1]).to.equal("done")
+		end)
+
+		it("should settle long chains of awaiting threads", function()
+			local promises, resolvers = {}, {}
+			for i = 1, 400 do
+				promises[i] = Promise.new(function(resolve)
+					resolvers[i] = resolve
+				end)
+			end
+			for i = 1, 399 do
+				task.spawn(function()
+					local _, value = promises[i]:await()
+					resolvers[i + 1](value + 1)
+				end)
+			end
+
+			resolvers[1](1)
+
+			expect(promises[400]:getStatus()).to.equal(Promise.Status.Resolved)
+			expect(promises[400]._values[1]).to.equal(400)
+		end)
+
+		it("should keep settling synchronously inside chains of ordinary length", function()
+			local resolve
+			local promise = Promise.new(function(r)
+				resolve = r
+			end)
+			local settledImmediately = true
+			for _ = 1, 140 do
+				promise = promise:andThen(function()
+					if Promise.resolve():getStatus() ~= Promise.Status.Resolved then
+						settledImmediately = false
+					end
+				end)
+			end
+
+			resolve()
+
+			expect(settledImmediately).to.equal(true)
+		end)
 	end)
 
 	describe("Promise:cancel", function()
