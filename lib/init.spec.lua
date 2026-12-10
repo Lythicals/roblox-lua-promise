@@ -1833,6 +1833,43 @@ return function()
 			expect(promises[2]:getStatus()).to.equal(Promise.Status.Cancelled)
 			expect(promises[3]:getStatus()).to.equal(Promise.Status.Started)
 		end)
+
+		it("should not report rejections it observed as unhandled", function()
+			local reason = "observed by allSettled"
+			local unhandledCount = 0
+			local unregister = Promise.onUnhandledRejection(function(_, value)
+				if value == reason then
+					unhandledCount += 1
+				end
+			end)
+
+			local rejectLater
+			Promise.allSettled({
+				Promise.reject(reason),
+				Promise.new(function(_, reject)
+					rejectLater = reject
+				end),
+			})
+			rejectLater(reason)
+			advanceTime()
+			unregister()
+
+			expect(unhandledCount).to.equal(0)
+		end)
+
+		it("should accept inputs whose finally doesn't return a Promise", function()
+			local duckTyped = {
+				andThen = function() end,
+				finally = function(_, handler)
+					handler(Promise.Status.Resolved)
+				end,
+			}
+
+			local promise = Promise.allSettled({ duckTyped, Promise.resolve() })
+
+			expect(promise:getStatus()).to.equal(Promise.Status.Resolved)
+			expect(promise._values[1][1]).to.equal(Promise.Status.Resolved)
+		end)
 	end)
 
 	describe("Promise:await", function()

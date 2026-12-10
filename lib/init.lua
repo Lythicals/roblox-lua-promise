@@ -794,6 +794,10 @@ function Promise.allSettled(promises)
 			newPromises[i] = promise:finally(function(...)
 				resolveOne(i, ...)
 			end)
+			-- The finally Promise takes on the input's rejection, which allSettled has handled.
+			if isLibraryPromise(newPromises[i]) then
+				newPromises[i]:catch(function() end)
+			end
 		end
 	end)
 end
