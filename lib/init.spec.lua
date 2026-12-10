@@ -345,6 +345,24 @@ return function()
 			expect(promise:getStatus()).to.equal(Promise.Status.Cancelled)
 			advanceTime(1)
 		end)
+
+		it("should cancel its timer when cancelled", function()
+			-- The timer reads the time when it fires, so counting reads shows whether it fired.
+			local oldGetTime = Promise._getTime
+			local reads = 0
+			Promise._getTime = function()
+				reads += 1
+				return oldGetTime()
+			end
+
+			local promise = Promise.delay(1)
+			promise:cancel()
+			advanceTime(2)
+			Promise._getTime = oldGetTime
+
+			expect(promise:getStatus()).to.equal(Promise.Status.Cancelled)
+			expect(reads).to.equal(1)
+		end)
 	end)
 
 	describe("Promise.resolve", function()

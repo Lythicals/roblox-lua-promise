@@ -1199,9 +1199,15 @@ end
 function Promise.delay(seconds)
 	assert(type(seconds) == "number", "Bad argument #1 to Promise.delay, must be a number.")
 	local startTime = Promise._getTime()
-	return Promise._new(debug.traceback(nil, 2), function(resolve)
-		task.delay(seconds, function()
+	return Promise._new(debug.traceback(nil, 2), function(resolve, _, onCancel)
+		local thread = task.delay(seconds, function()
 			resolve(Promise._getTime() - startTime)
+		end)
+
+		onCancel(function()
+			if coroutine.status(thread) == "suspended" then
+				task.cancel(thread)
+			end
 		end)
 	end)
 end
