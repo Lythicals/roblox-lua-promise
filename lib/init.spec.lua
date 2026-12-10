@@ -2453,6 +2453,80 @@ return function()
 			expect(promise:getStatus()).to.equal(Promise.Status.Resolved)
 			expect(promise._values[1]).to.equal("foo")
 		end)
+
+		it("should reject and disconnect if the predicate errors or returns a non-boolean", function()
+			for _, predicate in {
+				function()
+					error("predicate failed")
+				end,
+				function()
+					return "yes"
+				end,
+			} do
+				local listener
+				local disconnected = false
+				local event = {
+					Connect = function(_, callback)
+						listener = callback
+						return {
+							Disconnect = function()
+								disconnected = true
+							end,
+						}
+					end,
+				}
+
+				local promise = Promise.fromEvent(event, predicate)
+				promise:catch(function() end)
+
+				expect(function()
+					listener("foo")
+				end).never.to.throw()
+				expect(promise:getStatus()).to.equal(Promise.Status.Rejected)
+				expect(disconnected).to.equal(true)
+			end
+		end)
+
+		it("should ignore fires after it settles, even ones the event delivers late", function()
+			local listener
+			local event = {
+				Connect = function(_, callback)
+					listener = callback
+					-- Fires before Connect returns, like a RemoteEvent with queued events.
+					callback("first")
+					callback("second")
+					return { Disconnect = function() end }
+				end,
+			}
+
+			local predicateCalls = 0
+			local promise = Promise.fromEvent(event, function()
+				predicateCalls += 1
+				return true
+			end)
+			listener("third")
+
+			expect(promise._values[1]).to.equal("first")
+			expect(predicateCalls).to.equal(1)
+		end)
+
+		it("should not error when cancelled after resolving with a pending Promise", function()
+			local listener
+			local event = {
+				Connect = function(_, callback)
+					listener = callback
+					return { Disconnect = function() end }
+				end,
+			}
+
+			local promise = Promise.fromEvent(event)
+			listener(Promise.new(function() end))
+
+			expect(function()
+				promise:cancel()
+			end).never.to.throw()
+			expect(promise:getStatus()).to.equal(Promise.Status.Cancelled)
+		end)
 	end)
 
 	describe("Promise.is", function()

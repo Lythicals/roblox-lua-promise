@@ -18,6 +18,7 @@
 - `Promise.retry` and `Promise.retryWithDelay` retry when the callback throws, instead of throwing out of the retry (from evaera/roblox-lua-promise#100 by Cody-Nelson). The callback now runs in its own thread, so a callback that yields no longer yields the caller of `retry`.
 - A type cast in `Promise.allSettled` works around Studio's Script Analysis hanging on it, which could crash Studio (from evaera/roblox-lua-promise#103 by BryanDedeur, for #102).
 - Cancelling `Promise.delay`, including the delay behind `:timeout()` when the Promise settles in time, now cancels its scheduled timer instead of leaving it to fire later.
+- `Promise.fromEvent` rejects and disconnects when its predicate errors or returns a non-boolean. The error used to be thrown into the event's thread, leaving the Promise pending and the connection open. Cancelling it after an event resolved it with a still-pending Promise no longer errors.
 
 ### Changed
 - **Behavior change:** `Promise.retry` and `Promise.retryWithDelay` call the callback at most `times` times, as documented. They called it `times + 1` times before, so code that relied on that needs one more. A `times` below 2 calls it once.
