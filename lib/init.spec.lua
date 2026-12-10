@@ -166,8 +166,9 @@ return function()
 		end)
 
 		it("should preserve stack traces of resolve-chained promises", function()
-			local function nestedCall(text)
-				error(text)
+			-- Varargs keep Luau's inliner from removing this frame from the trace.
+			local function nestedCall(...)
+				error(...)
 			end
 
 			local promise = Promise.new(function(resolve)
