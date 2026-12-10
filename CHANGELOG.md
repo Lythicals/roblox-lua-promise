@@ -14,6 +14,7 @@
 - `Promise.allSettled` no longer reports an "Unhandled Promise rejection" for each input that rejects.
 - `Promise.all`, `some`, `any` and `race` no longer wait forever when an input is or becomes cancelled. A cancelled input counts as a failure with an `AlreadyCancelled` error; `race` ignores it unless every input is cancelled.
 - `Promise.some` with a `count` larger than the number of Promises, and `Promise.any({})`, now reject. They waited forever if every input resolved, or resolved with an empty result when the list was empty.
+- Cancelling a `Promise.defer` Promise now stops its executor: it no longer starts if cancelled first, and stops at its next yield otherwise (from evaera/roblox-lua-promise#104 by babypatrick100).
 
 ### Changed
 - `Promise.defer` now uses `task.defer` instead of waiting for the next `Heartbeat`. This has *different behavior*: while the deferred code will still run at the end of the frame, it runs alongside other Lua wake-ups which moves its position in the frame. Also, if you call `Promise.defer` from inside of an already-deferred thread/Promise, the code will run after your current thread/Promise is finished, during the same frame, rather than on the *next* frame.

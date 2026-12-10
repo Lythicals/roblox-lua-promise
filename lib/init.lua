@@ -426,8 +426,23 @@ function Promise.defer(executor)
 	local traceback = debug.traceback(nil, 2)
 	local promise
 	promise = Promise._new(traceback, function(resolve, reject, onCancel)
+		-- A Promise holds one cancellation hook, so the executor's hook is kept here and called from ours instead of
+		-- replacing it.
+		local executorHook
+		local function executorOnCancel(hook)
+			if hook then
+				if onCancel() then
+					hook()
+				else
+					executorHook = hook
+				end
+			end
+
+			return onCancel()
+		end
+
 		local deferredThread = task.defer(function()
-			local ok, _, result = runExecutor(traceback, executor, resolve, reject, onCancel)
+			local ok, _, result = runExecutor(traceback, executor, resolve, reject, executorOnCancel)
 
 			if not ok then
 				reject(result[1])
@@ -435,7 +450,18 @@ function Promise.defer(executor)
 		end)
 
 		onCancel(function()
-			task.cancel(deferredThread)
+			if executorHook then
+				executorHook()
+			end
+
+			local status = coroutine.status(deferredThread)
+			if status == "suspended" then
+				task.cancel(deferredThread)
+			elseif status ~= "dead" then
+				-- Cancelled from inside the executor, which can't be cancelled while it runs. Stop it at its next
+				-- yield instead, like Promise.new does.
+				task.defer(task.cancel, deferredThread)
+			end
 		end)
 	end)
 

@@ -252,6 +252,70 @@ return function()
 			advanceTime()
 			expect(callCount).to.equal(1)
 		end)
+
+		it("should not run the executor if cancelled before it starts", function()
+			local ran = false
+			Promise.defer(function()
+				ran = true
+			end):cancel()
+
+			advanceTime()
+
+			expect(ran).to.equal(false)
+		end)
+
+		it("should stop the executor if cancelled while it is yielded", function()
+			local finished = false
+			local promise = Promise.defer(function()
+				advanceTime(1)
+				finished = true
+			end)
+
+			advanceTime()
+			promise:cancel()
+			advanceTime(2)
+
+			expect(finished).to.equal(false)
+		end)
+
+		it("should stop the executor and call its own cancel hook", function()
+			local hookCalled = false
+			local finished = false
+			local promise = Promise.defer(function(_, _, onCancel)
+				onCancel(function()
+					hookCalled = true
+				end)
+				advanceTime(1)
+				finished = true
+			end)
+
+			advanceTime()
+			promise:cancel()
+			advanceTime(2)
+
+			expect(hookCalled).to.equal(true)
+			expect(finished).to.equal(false)
+		end)
+
+		it("should finish cancelling when cancelled from its own executor", function()
+			local resumedAfterYield = false
+			local promise
+			promise = Promise.defer(function()
+				promise:cancel()
+				advanceTime()
+				resumedAfterYield = true
+			end)
+			local finallyCalled = false
+			promise:finally(function()
+				finallyCalled = true
+			end)
+
+			advanceTime(2)
+
+			expect(promise:getStatus()).to.equal(Promise.Status.Cancelled)
+			expect(finallyCalled).to.equal(true)
+			expect(resumedAfterYield).to.equal(false)
+		end)
 	end)
 
 	describe("Promise.delay", function()
