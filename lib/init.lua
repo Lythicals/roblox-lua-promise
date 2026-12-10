@@ -1332,7 +1332,11 @@ function Promise.prototype:cancel()
 		self._cancellationHook()
 	end
 
-	coroutine.close(self._thread)
+	-- cancel() can be reached from inside the executor, where the thread is running (or resumed the caller) and
+	-- can't be closed yet. _finalize defers a close for that case.
+	if coroutine.status(self._thread) == "suspended" then
+		coroutine.close(self._thread)
+	end
 
 	if self._parent then
 		self._parent:_consumerCancelled(self)

@@ -674,6 +674,52 @@ return function()
 
 			expect(count).to.equal(1)
 		end)
+
+		it("should finish cancelling when called from its own executor", function()
+			local reachedYield = false
+			local resumedAfterYield = false
+			local promise
+			promise = Promise.new(function()
+				advanceTime()
+				promise:cancel()
+				reachedYield = true
+				advanceTime()
+				resumedAfterYield = true
+			end)
+
+			local consumer = promise:andThen(function() end)
+			local finallyStatus
+			promise:finally(function(status)
+				finallyStatus = status
+			end)
+
+			advanceTime(2)
+
+			expect(promise:getStatus()).to.equal(Promise.Status.Cancelled)
+			expect(consumer:getStatus()).to.equal(Promise.Status.Cancelled)
+			expect(finallyStatus).to.equal(Promise.Status.Cancelled)
+			expect(reachedYield).to.equal(true)
+			expect(resumedAfterYield).to.equal(false)
+		end)
+
+		it("should finish cancelling when Promise.each is cancelled from its predicate", function()
+			local finallyCalled = false
+			local promise
+			promise = Promise.each({ 1, 2, 3 }, function(value)
+				advanceTime()
+				if value == 2 then
+					promise:cancel()
+				end
+			end)
+			promise:finally(function()
+				finallyCalled = true
+			end)
+
+			advanceTime(2)
+
+			expect(promise:getStatus()).to.equal(Promise.Status.Cancelled)
+			expect(finallyCalled).to.equal(true)
+		end)
 	end)
 
 	describe("Promise:finally", function()
