@@ -1568,7 +1568,11 @@ function Promise.prototype:finallyCall(callback, ...)
 end
 
 --[=[
-	Attaches a `finally` handler to this Promise that discards the resolved value and returns the given value from it.
+	Attaches a `finally` handler to this Promise that returns the given values from it.
+
+	As with any `finally` handler, the returned values are discarded: the returned Promise settles with this Promise's
+	result. If the first value is a Promise, it is waited on first, as with `finally`. To replace the resolved value,
+	use [Promise:andThenReturn].
 
 	```lua
 		promise:finallyReturn("some", "values")

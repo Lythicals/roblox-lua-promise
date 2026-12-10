@@ -1201,6 +1201,13 @@ return function()
 			expect(rejected._values[1]).to.equal("error")
 			expect(cancelled:getStatus()).to.equal(Promise.Status.Cancelled)
 		end)
+
+		it("should settle finallyReturn with the parent's result, not the given values", function()
+			local promise = Promise.resolve("original"):finallyReturn("other")
+
+			expect(promise:getStatus()).to.equal(Promise.Status.Resolved)
+			expect(promise._values[1]).to.equal("original")
+		end)
 	end)
 
 	describe("Promise.all", function()
