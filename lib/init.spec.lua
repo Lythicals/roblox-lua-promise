@@ -302,6 +302,85 @@ return function()
 			expect(promise:getStatus()).to.equal(Promise.Status.Rejected)
 			expect(promise._values[1]).to.equal(7)
 		end)
+
+		it("should adopt thenables that settle later", function()
+			local settleLater = {}
+			local function thenable(settle, value)
+				return {
+					andThen = function(_, onResolved, onRejected)
+						table.insert(settleLater, function()
+							(if settle == "resolve" then onResolved else onRejected)(value)
+						end)
+					end,
+				}
+			end
+
+			local resolved = Promise.resolve(thenable("resolve", 42))
+			local rejected = Promise.resolve(thenable("reject", "boom"))
+			rejected:catch(function() end)
+
+			expect(resolved:getStatus()).to.equal(Promise.Status.Started)
+			expect(rejected:getStatus()).to.equal(Promise.Status.Started)
+
+			for _, settle in settleLater do
+				settle()
+			end
+
+			expect(resolved:getStatus()).to.equal(Promise.Status.Resolved)
+			expect(resolved._values[1]).to.equal(42)
+			expect(rejected:getStatus()).to.equal(Promise.Status.Rejected)
+			expect(rejected._values[1]).to.equal("boom")
+		end)
+
+		it("should reject with the reason of a thenable that rejects immediately", function()
+			local promise = Promise.resolve({
+				andThen = function(_, _onResolved, onRejected)
+					onRejected("boom")
+				end,
+			})
+			promise:catch(function() end)
+
+			expect(promise:getStatus()).to.equal(Promise.Status.Rejected)
+			expect(promise._values[1]).to.equal("boom")
+		end)
+
+		it("should only adopt cancellation from Promises a thenable's andThen returns", function()
+			local onResolved
+			local promise = Promise.resolve({
+				andThen = function(_, resolve)
+					onResolved = resolve
+					return { andThen = function() end, _status = Promise.Status.Started }
+				end,
+			})
+
+			expect(promise:getStatus()).to.equal(Promise.Status.Started)
+			onResolved("value")
+			expect(promise:getStatus()).to.equal(Promise.Status.Resolved)
+			expect(promise._values[1]).to.equal("value")
+
+			local pending = Promise.new(function() end)
+			local settledFirst = Promise.resolve({
+				andThen = function(_, resolve)
+					resolve("now")
+					return pending
+				end,
+			})
+
+			expect(settledFirst:getStatus()).to.equal(Promise.Status.Resolved)
+			expect(next(pending._consumers)).to.equal(nil)
+		end)
+
+		it("should reject when a thenable's andThen throws", function()
+			local promise = Promise.resolve({
+				andThen = function()
+					error("broken thenable", 0)
+				end,
+			})
+			promise:catch(function() end)
+
+			expect(promise:getStatus()).to.equal(Promise.Status.Rejected)
+			expect(promise._values[1]).to.equal("broken thenable")
+		end)
 	end)
 
 	describe("Promise.reject", function()

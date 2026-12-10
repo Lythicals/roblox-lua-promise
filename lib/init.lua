@@ -268,6 +268,15 @@ local Promise = {
 Promise.prototype = {}
 Promise.__index = Promise.prototype
 
+--[[
+	Whether value is a Promise from this library, or from another copy of it, so its internals can be used.
+	Promise.is also accepts any thenable.
+]]
+local function isLibraryPromise(value)
+	return getmetatable(value) == Promise
+		or Promise.is(value) and type(value._status) == "string" and type(value._source) == "string"
+end
+
 function Promise._new(traceback, callback, parent)
 	if parent ~= nil and not Promise.is(parent) then
 		error("Argument #2 to Promise.new must be a promise or nil", 2)
@@ -1714,10 +1723,12 @@ function Promise.prototype:_resolve(...)
 
 		local chainedPromise = ...
 
-		local promise = chainedPromise:andThen(function(...)
+		-- Promise.is also accepts thenables from elsewhere, so this can't rely on Promise internals: andThen may
+		-- throw or return anything, and a rejection's value only comes through the handler's arguments.
+		local ok, promise = pcall(chainedPromise.andThen, chainedPromise, function(...)
 			self:_resolve(...)
 		end, function(...)
-			local maybeRuntimeError = chainedPromise._values[1]
+			local maybeRuntimeError = (...)
 
 			-- Backwards compatibility < v2
 			if chainedPromise._error then
@@ -1742,7 +1753,12 @@ function Promise.prototype:_resolve(...)
 			self:_reject(...)
 		end)
 
-		if promise._status == Promise.Status.Cancelled then
+		if not ok then
+			self:_reject(promise)
+		elseif self._status ~= Promise.Status.Started or not isLibraryPromise(promise) then
+			-- Already settled through the thenable, or nothing to adopt for cancellation.
+			return
+		elseif promise._status == Promise.Status.Cancelled then
 			self:cancel()
 		elseif promise._status == Promise.Status.Started then
 			-- Adopt ourselves into promise for cancellation propagation.
