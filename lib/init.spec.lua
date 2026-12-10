@@ -1389,6 +1389,45 @@ return function()
 			expect(promises[2]:getStatus()).to.equal(Promise.Status.Cancelled)
 			expect(promises[3]:getStatus()).to.equal(Promise.Status.Started)
 		end)
+
+		it("should reject if an input is or becomes cancelled", function()
+			local alreadyCancelled = Promise.new(function() end)
+			alreadyCancelled:cancel()
+			local cancelledLater = Promise.new(function() end)
+			local pending = Promise.new(function() end)
+
+			local first = Promise.all({ alreadyCancelled, Promise.resolve() })
+			local second = Promise.all({ cancelledLater, pending })
+			first:catch(function() end)
+			second:catch(function() end)
+
+			expect(second:getStatus()).to.equal(Promise.Status.Started)
+			cancelledLater:cancel()
+
+			for _, promise in { first, second } do
+				expect(promise:getStatus()).to.equal(Promise.Status.Rejected)
+				expect(Promise.Error.isKind(promise._values[1], Promise.Error.Kind.AlreadyCancelled)).to.equal(true)
+			end
+			expect(pending:getStatus()).to.equal(Promise.Status.Cancelled)
+		end)
+
+		it("should notice cancellation of a Promise from another copy of the library", function()
+			-- Stands in for a second copy: same internals, different metatable, and its andThen returns its own kind.
+			local OtherCopy = {}
+			OtherCopy.__index = setmetatable({
+				andThen = function(self, ...)
+					return setmetatable(Promise.prototype.andThen(self, ...), OtherCopy)
+				end,
+			}, { __index = Promise.prototype })
+
+			local input = setmetatable(Promise.new(function() end), OtherCopy)
+			local promise = Promise.all({ input })
+			promise:catch(function() end)
+
+			input:cancel()
+
+			expect(promise:getStatus()).to.equal(Promise.Status.Rejected)
+		end)
 	end)
 
 	describe("Promise.fold", function()
@@ -1532,6 +1571,32 @@ return function()
 			expect(promises[1]:getStatus()).to.equal(Promise.Status.Cancelled)
 			expect(promises[2]:getStatus()).to.equal(Promise.Status.Cancelled)
 			expect(promises[3]:getStatus()).to.equal(Promise.Status.Started)
+		end)
+
+		it("should keep racing while an input is left, and reject once all are cancelled", function()
+			local a = Promise.new(function() end)
+			local resolveB
+			local b = Promise.new(function(resolve)
+				resolveB = resolve
+			end)
+			local won = Promise.race({ a, b })
+
+			a:cancel()
+			expect(won:getStatus()).to.equal(Promise.Status.Started)
+			resolveB("b")
+			expect(won:getStatus()).to.equal(Promise.Status.Resolved)
+			expect(won._values[1]).to.equal("b")
+
+			local c = Promise.new(function() end)
+			local d = Promise.new(function() end)
+			local lost = Promise.race({ c, d })
+			lost:catch(function() end)
+
+			c:cancel()
+			d:cancel()
+
+			expect(lost:getStatus()).to.equal(Promise.Status.Rejected)
+			expect(Promise.Error.isKind(lost._values[1], Promise.Error.Kind.AlreadyCancelled)).to.equal(true)
 		end)
 	end)
 
@@ -1792,6 +1857,16 @@ return function()
 					Promise.reject(),
 					Promise.reject(),
 				}):getStatus()).to.equal(Promise.Status.Rejected)
+			end)
+
+			it("should count cancelled inputs as failures", function()
+				local pending = Promise.new(function() end)
+				local p = Promise.any({ Promise.reject(), pending })
+				p:catch(function() end)
+
+				expect(p:getStatus()).to.equal(Promise.Status.Started)
+				pending:cancel()
+				expect(p:getStatus()).to.equal(Promise.Status.Rejected)
 			end)
 		end)
 	end)

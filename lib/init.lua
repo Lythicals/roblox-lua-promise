@@ -527,9 +527,39 @@ function Promise.try(callback, ...)
 end
 
 --[[
+	Calls callback if promise is or becomes cancelled. Unlike finally, it doesn't count as a consumer, so it won't
+	keep promise from being cancelled.
+]]
+local function onCancelled(promise, callback)
+	if not isLibraryPromise(promise) then
+		return
+	elseif promise._status == Promise.Status.Cancelled then
+		callback()
+	elseif promise._status == Promise.Status.Started then
+		table.insert(promise._queuedFinally, function(status)
+			if status == Promise.Status.Cancelled then
+				callback()
+			end
+		end)
+	end
+end
+
+local function cancelledInputError(index, promise)
+	return Error.new({
+		error = "Promise is cancelled",
+		kind = Error.Kind.AlreadyCancelled,
+		context = string.format(
+			"The Promise at index %d was cancelled, so it will never settle.\n\nThat Promise was created at:\n\n%s",
+			index,
+			promise._source
+		),
+	})
+end
+
+--[[
 	Returns a new promise that:
 		* is resolved when all input promises resolve
-		* is rejected if ANY input promises reject
+		* is rejected if ANY input promises reject, or are cancelled
 ]]
 function Promise._all(traceback, promises, amount)
 	if type(promises) ~= "table" then
@@ -587,22 +617,38 @@ function Promise._all(traceback, promises, amount)
 			end
 		end
 
-		onCancel(cancel)
+		-- Called when a single value is rejected or cancelled, and rejects once the goal can't be reached.
+		local function rejectOne(...)
+			if done then
+				return
+			end
+
+			rejectedCount = rejectedCount + 1
+
+			if amount == nil or #promises - rejectedCount < amount then
+				-- Set before cancelling so the cancellations below are not counted as more failures.
+				done = true
+				cancel()
+
+				reject(...)
+			end
+		end
+
+		onCancel(function()
+			done = true
+			cancel()
+		end)
 
 		-- We can assume the values inside `promises` are all promises since we
 		-- checked above.
 		for i, promise in ipairs(promises) do
 			newPromises[i] = promise:andThen(function(...)
 				resolveOne(i, ...)
-			end, function(...)
-				rejectedCount = rejectedCount + 1
+			end, rejectOne)
 
-				if amount == nil or #promises - rejectedCount < amount then
-					cancel()
-					done = true
-
-					reject(...)
-				end
+			-- A cancelled input never calls either handler above.
+			onCancelled(newPromises[i], function()
+				rejectOne(cancelledInputError(i, promise))
 			end)
 		end
 
@@ -615,7 +661,7 @@ end
 --[=[
 	Accepts an array of Promises and returns a new promise that:
 	* is resolved after all input promises resolve.
-	* is rejected if *any* input promises reject.
+	* is rejected if *any* input promises reject, or are cancelled (with an `AlreadyCancelled` [[Error]]).
 
 	:::info
 	Only the first return value from each promise will be present in the resulting array.
@@ -683,6 +729,9 @@ end
 	Accepts an array of Promises and returns a Promise that is resolved as soon as `count` Promises are resolved from the input array. The resolved array values are in the order that the Promises resolved in. When this Promise resolves, all other pending Promises are cancelled if they have no other consumers.
 
 	`count` 0 results in an empty array. The resultant array will never have more than `count` elements.
+
+	Rejected and cancelled inputs both count against reaching `count`. Once it can't be reached, the Promise rejects with
+	the latest rejection, or an `AlreadyCancelled` [[Error]] if that input was cancelled.
 
 	```lua
 	local promises = {
@@ -813,6 +862,9 @@ end
 
 	All other Promises that don't win the race will be cancelled if they have no other consumers.
 
+	A cancelled input can't win, so it is ignored, unless every input is cancelled: then the race rejects with an
+	`AlreadyCancelled` [[Error]].
+
 	```lua
 	local promises = {
 		returnsAPromise("example 1"),
@@ -845,8 +897,9 @@ function Promise.race(promises)
 
 		local function finalize(callback)
 			return function(...)
-				cancel()
+				-- Set before cancelling the other inputs so their cancellations are ignored.
 				finished = true
+				cancel()
 				return callback(...)
 			end
 		end
@@ -855,8 +908,18 @@ function Promise.race(promises)
 			return
 		end
 
+		-- A cancelled input can't win, so the race is only lost once every input is cancelled.
+		local cancelledCount = 0
+
 		for i, promise in ipairs(promises) do
 			newPromises[i] = promise:andThen(finalize(resolve), finalize(reject))
+
+			onCancelled(newPromises[i], function()
+				cancelledCount += 1
+				if not finished and cancelledCount == #promises then
+					finalize(reject)(cancelledInputError(i, promise))
+				end
+			end)
 		end
 
 		if finished then

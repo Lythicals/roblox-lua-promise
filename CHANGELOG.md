@@ -12,6 +12,7 @@
 - A Promise returned from a `finally` handler is now cancelled, as documented, when the `finally` Promise was cancelled while its parent kept going for other consumers. The handler itself still runs when the parent settles.
 - `finally()` without a handler now passes the parent's result through like it does with one. It resolved with the status string (`"Resolved"`, `"Rejected"` or `"Cancelled"`) instead.
 - `Promise.allSettled` no longer reports an "Unhandled Promise rejection" for each input that rejects.
+- `Promise.all`, `some`, `any` and `race` no longer wait forever when an input is or becomes cancelled. A cancelled input counts as a failure with an `AlreadyCancelled` error; `race` ignores it unless every input is cancelled.
 
 ### Changed
 - `Promise.defer` now uses `task.defer` instead of waiting for the next `Heartbeat`. This has *different behavior*: while the deferred code will still run at the end of the frame, it runs alongside other Lua wake-ups which moves its position in the frame. Also, if you call `Promise.defer` from inside of an already-deferred thread/Promise, the code will run after your current thread/Promise is finished, during the same frame, rather than on the *next* frame.
