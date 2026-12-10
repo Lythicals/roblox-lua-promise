@@ -27,6 +27,15 @@ return function()
 		end)
 	end)
 
+	describe("Promise.Error", function()
+		it("should fall back to placeholder text when given none", function()
+			local err = Promise.Error.new({ kind = Promise.Error.Kind.TimedOut })
+
+			expect(err.error).to.equal("[This error has no error text.]")
+			expect(Promise.Error.new({ error = false }).error).to.equal("false")
+		end)
+	end)
+
 	describe("Unhandled rejection signal", function()
 		-- Using real time instead of our time simulation breaks this test because the tests run
 		-- concurrently.
