@@ -1446,7 +1446,9 @@ function Promise.prototype:_finally(traceback, finallyHandler)
 			end
 		end)
 
-		local finallyCallback = resolve
+		local finallyCallback = function()
+			resolve(self)
+		end
 		if finallyHandler then
 			finallyCallback = function(...)
 				local ok, _, resultList = runExecutor(traceback, finallyHandler, ...)

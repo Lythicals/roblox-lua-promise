@@ -1185,6 +1185,22 @@ return function()
 			expect(handlerCalled).to.equal(true)
 			expect(returned:getStatus()).to.equal(Promise.Status.Cancelled)
 		end)
+
+		it("should pass the parent's result through when called without a handler", function()
+			local resolved = Promise.resolve("value"):finally()
+			local rejected = Promise.reject("error"):finally()
+			rejected:catch(function() end)
+
+			local cancelledParent = Promise.new(function() end)
+			local cancelled = cancelledParent:finally()
+			cancelledParent:cancel()
+
+			expect(resolved:getStatus()).to.equal(Promise.Status.Resolved)
+			expect(resolved._values[1]).to.equal("value")
+			expect(rejected:getStatus()).to.equal(Promise.Status.Rejected)
+			expect(rejected._values[1]).to.equal("error")
+			expect(cancelled:getStatus()).to.equal(Promise.Status.Cancelled)
+		end)
 	end)
 
 	describe("Promise.all", function()
