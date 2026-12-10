@@ -562,6 +562,37 @@ return function()
 
 			expect(count).to.equal(1)
 		end)
+
+		it("should settle other consumers when one of their callbacks errors", function()
+			for _, rejects in { false, true } do
+				local settle
+				local parent = Promise.new(function(resolve, reject)
+					settle = if rejects then reject else resolve
+				end)
+
+				-- Stands in for any internal failure while settling one consumer.
+				local queue = if rejects then parent._queuedReject else parent._queuedResolve
+				table.insert(queue, function()
+					error("consumer failed")
+				end)
+
+				local function returnOk()
+					return "ok"
+				end
+				local sibling = if rejects then parent:catch(returnOk) else parent:andThen(returnOk)
+				local finallyCalled = false
+				parent:finally(function()
+					finallyCalled = true
+				end)
+
+				expect(function()
+					settle()
+				end).never.to.throw()
+				expect(sibling:getStatus()).to.equal(Promise.Status.Resolved)
+				expect(sibling._values[1]).to.equal("ok")
+				expect(finallyCalled).to.equal(true)
+			end
+		end)
 	end)
 
 	describe("Promise:cancel", function()

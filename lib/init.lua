@@ -1715,9 +1715,9 @@ function Promise.prototype:_resolve(...)
 	self._status = Promise.Status.Resolved
 	self._valuesLength, self._values = pack(...)
 
-	-- We assume that these callbacks will not throw errors.
+	-- Spawned so that an error in one callback is reported without stopping the rest.
 	for _, callback in ipairs(self._queuedResolve) do
-		coroutine.wrap(callback)(...)
+		task.spawn(callback, ...)
 	end
 
 	self:_finalize()
@@ -1733,9 +1733,8 @@ function Promise.prototype:_reject(...)
 
 	-- If there are any rejection handlers, call those!
 	if not isEmpty(self._queuedReject) then
-		-- We assume that these callbacks will not throw errors.
 		for _, callback in ipairs(self._queuedReject) do
-			coroutine.wrap(callback)(...)
+			task.spawn(callback, ...)
 		end
 	else
 		-- At this point, no one was able to observe the error.
@@ -1782,7 +1781,7 @@ function Promise.prototype:_finalize()
 		-- Purposefully not passing values to callbacks here, as it could be the
 		-- resolved values, or rejected errors. If the developer needs the values,
 		-- they should use :andThen or :catch explicitly.
-		coroutine.wrap(callback)(self._status)
+		task.spawn(callback, self._status)
 	end
 
 	self._queuedFinally = nil
