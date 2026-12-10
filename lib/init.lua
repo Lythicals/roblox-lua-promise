@@ -1458,6 +1458,15 @@ function Promise.prototype:_finally(traceback, finallyHandler)
 				if Promise.is(result) then
 					handlerPromise = result
 
+					-- The handler runs even if this Promise was cancelled while self kept going for its other
+					-- consumers, but then nothing is left to wait on what it returned.
+					if onCancel() then
+						if isCallable(result.cancel) then
+							result:cancel()
+						end
+						return
+					end
+
 					result
 						:finally(function(status)
 							if status ~= Promise.Status.Rejected then

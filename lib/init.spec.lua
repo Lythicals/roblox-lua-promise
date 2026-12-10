@@ -1163,6 +1163,28 @@ return function()
 
 			expect(internal:getStatus()).to.equal(Promise.Status.Cancelled)
 		end)
+
+		it("should still run the handler of a cancelled finally promise, and cancel what it returns", function()
+			local resolve
+			local parent = Promise.new(function(r)
+				resolve = r
+			end)
+			parent:andThen(function() end)
+
+			local handlerCalled = false
+			local returned = Promise.new(function() end)
+			local finallyPromise = parent:finally(function()
+				handlerCalled = true
+				return returned
+			end)
+			finallyPromise:cancel()
+
+			resolve()
+
+			expect(parent:getStatus()).to.equal(Promise.Status.Resolved)
+			expect(handlerCalled).to.equal(true)
+			expect(returned:getStatus()).to.equal(Promise.Status.Cancelled)
+		end)
 	end)
 
 	describe("Promise.all", function()
