@@ -1136,14 +1136,24 @@ function Promise.prototype:_andThen(traceback, successHandler, failureHandler)
 		-- Our default callbacks just pass values onto the next promise.
 		-- This lets success and failure cascade correctly!
 
+		-- A sibling handler can cancel this promise while self is running its queue, when the onCancel hook
+		-- below can no longer dequeue us, so handlers check before running.
+		local function unlessCancelled(advance)
+			return function(...)
+				if not onCancel() then
+					advance(...)
+				end
+			end
+		end
+
 		local successCallback = resolve
 		if successHandler then
-			successCallback = createAdvancer(traceback, successHandler, resolve, reject)
+			successCallback = unlessCancelled(createAdvancer(traceback, successHandler, resolve, reject))
 		end
 
 		local failureCallback = reject
 		if failureHandler then
-			failureCallback = createAdvancer(traceback, failureHandler, resolve, reject)
+			failureCallback = unlessCancelled(createAdvancer(traceback, failureHandler, resolve, reject))
 		end
 
 		if self._status == Promise.Status.Started then

@@ -3,6 +3,7 @@
 ## Unreleased
 ### Fixed
 - `cancel()` called from inside a Promise's own executor (directly, or through `Promise.each`, `Promise.race` and the like) now finishes cancelling. Before, it threw "cannot close running coroutine" partway through, which was swallowed, leaving consumers pending and `finally` handlers uncalled.
+- `andThen` and `catch` handlers no longer run when their Promise is cancelled by a sibling handler while the parent is settling, as the docs promise.
 
 ### Changed
 - `Promise.defer` now uses `task.defer` instead of waiting for the next `Heartbeat`. This has *different behavior*: while the deferred code will still run at the end of the frame, it runs alongside other Lua wake-ups which moves its position in the frame. Also, if you call `Promise.defer` from inside of an already-deferred thread/Promise, the code will run after your current thread/Promise is finished, during the same frame, rather than on the *next* frame.

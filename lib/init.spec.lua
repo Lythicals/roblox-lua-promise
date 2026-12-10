@@ -631,6 +631,37 @@ return function()
 			expect(consumer:getStatus()).to.equal(Promise.Status.Cancelled)
 		end)
 
+		it("should not run handlers of a consumer cancelled while its parent settles", function()
+			for _, rejects in { false, true } do
+				local settle
+				local parent = Promise.new(function(resolve, reject)
+					settle = if rejects then reject else resolve
+				end)
+
+				local handlerCalled = false
+				local sibling
+				local function cancelSibling()
+					sibling:cancel()
+				end
+				local function handler()
+					handlerCalled = true
+				end
+
+				if rejects then
+					parent:catch(cancelSibling)
+					sibling = parent:catch(handler)
+				else
+					parent:andThen(cancelSibling)
+					sibling = parent:andThen(handler)
+				end
+
+				settle()
+
+				expect(sibling:getStatus()).to.equal(Promise.Status.Cancelled)
+				expect(handlerCalled).to.equal(false)
+			end
+		end)
+
 		it("should track consumers", function()
 			local pending = Promise.new(function() end)
 			local p0 = Promise.resolve()
