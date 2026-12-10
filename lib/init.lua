@@ -1726,6 +1726,20 @@ function Promise.prototype:_resolve(...)
 
 		local chainedPromise = ...
 
+		-- A Promise chained from self (or self itself) can never settle before self, so neither could self.
+		-- Settled Promises wait on nothing, so the walk stops at them.
+		local waitingOn = chainedPromise
+		while getmetatable(waitingOn) == Promise and waitingOn._status == Promise.Status.Started do
+			if waitingOn == self then
+				return self:_reject(Error.new({
+					error = "Cannot resolve a Promise with itself, or with a Promise chained from it",
+					kind = Error.Kind.ExecutionError,
+					context = "Promise created at:\n\n" .. self._source,
+				}))
+			end
+			waitingOn = waitingOn._parent
+		end
+
 		-- Promise.is also accepts thenables from elsewhere, so this can't rely on Promise internals: andThen may
 		-- throw or return anything, and a rejection's value only comes through the handler's arguments.
 		local ok, promise = pcall(chainedPromise.andThen, chainedPromise, function(...)

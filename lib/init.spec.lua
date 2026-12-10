@@ -344,6 +344,40 @@ return function()
 			expect(promise._values[1]).to.equal("boom")
 		end)
 
+		it("should reject a promise resolved with itself or with a promise chained from it", function()
+			local resolveSelf
+			local selfResolved = Promise.new(function(resolve)
+				resolveSelf = resolve
+			end)
+			resolveSelf(selfResolved)
+
+			local resolveCycle
+			local cycle = Promise.new(function(resolve)
+				resolveCycle = resolve
+			end)
+			resolveCycle(cycle:andThen(function() end))
+
+			for _, promise in { selfResolved, cycle } do
+				promise:catch(function() end)
+				expect(promise:getStatus()).to.equal(Promise.Status.Rejected)
+				expect(Promise.Error.isKind(promise._values[1], Promise.Error.Kind.ExecutionError)).to.equal(true)
+			end
+		end)
+
+		it("should not treat a cancelled promise chained from it as a cycle", function()
+			local resolve
+			local promise = Promise.new(function(r)
+				resolve = r
+			end)
+			promise:andThen(function() end)
+			local cancelledChild = promise:andThen(function() end)
+			cancelledChild:cancel()
+
+			resolve(cancelledChild)
+
+			expect(promise:getStatus()).to.equal(Promise.Status.Cancelled)
+		end)
+
 		it("should only adopt cancellation from Promises a thenable's andThen returns", function()
 			local onResolved
 			local promise = Promise.resolve({
