@@ -16,6 +16,7 @@
 - `Promise.some` with a `count` larger than the number of Promises, and `Promise.any({})`, now reject. They waited forever if every input resolved, or resolved with an empty result when the list was empty.
 - Cancelling a `Promise.defer` Promise now stops its executor: it no longer starts if cancelled first, and stops at its next yield otherwise (from evaera/roblox-lua-promise#104 by babypatrick100).
 - `Promise.retry` and `Promise.retryWithDelay` retry when the callback throws, instead of throwing out of the retry (from evaera/roblox-lua-promise#100 by Cody-Nelson). The callback now runs in its own thread, so a callback that yields no longer yields the caller of `retry`.
+- A type cast in `Promise.allSettled` works around Studio's Script Analysis hanging on it, which could crash Studio (from evaera/roblox-lua-promise#103 by BryanDedeur, for #102).
 
 ### Changed
 - **Behavior change:** `Promise.retry` and `Promise.retryWithDelay` call the callback at most `times` times, as documented. They called it `times + 1` times before, so code that relied on that needs one more. A `times` below 2 calls it once.
