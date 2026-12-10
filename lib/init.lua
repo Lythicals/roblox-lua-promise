@@ -574,9 +574,12 @@ function Promise._all(traceback, promises, amount)
 		end
 	end
 
-	-- If there are no values then return an already resolved promise.
+	local impossible = amount ~= nil and amount > #promises
+	local impossibleMessage = impossible and string.format("Cannot resolve %d of only %d Promises", amount, #promises)
+
+	-- If there are no values then return an already settled promise.
 	if #promises == 0 or amount == 0 then
-		return Promise.resolve({})
+		return if impossible then Promise.reject(impossibleMessage) else Promise.resolve({})
 	end
 
 	return Promise._new(traceback, function(resolve, reject, onCancel)
@@ -650,6 +653,13 @@ function Promise._all(traceback, promises, amount)
 			onCancelled(newPromises[i], function()
 				rejectOne(cancelledInputError(i, promise))
 			end)
+		end
+
+		-- Checked after subscribing, so the inputs' rejections are handled and they are cancelled like on any
+		-- other failure.
+		if impossible and not done then
+			done = true
+			reject(impossibleMessage)
 		end
 
 		if done then

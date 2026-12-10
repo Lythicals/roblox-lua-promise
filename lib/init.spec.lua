@@ -1839,6 +1839,41 @@ return function()
 			expect(promises[3]:getStatus()).to.equal(Promise.Status.Started)
 		end)
 
+		it("should reject if count is more than the number of promises", function()
+			local tooMany = Promise.some({ Promise.resolve(1) }, 2)
+			local empty = Promise.some({}, 1)
+			tooMany:catch(function() end)
+			empty:catch(function() end)
+
+			expect(tooMany:getStatus()).to.equal(Promise.Status.Rejected)
+			expect(empty:getStatus()).to.equal(Promise.Status.Rejected)
+			expect(Promise.some({}, 0):getStatus()).to.equal(Promise.Status.Resolved)
+		end)
+
+		it("should still handle and cancel its inputs when count can't be reached", function()
+			local reason = "input of an impossible some"
+			local unhandledCount = 0
+			local unregister = Promise.onUnhandledRejection(function(_, value)
+				if value == reason then
+					unhandledCount += 1
+				end
+			end)
+
+			local rejectLater
+			local rejectsLater = Promise.new(function(_, reject)
+				rejectLater = reject
+			end)
+			local pending = Promise.new(function() end)
+			Promise.some({ rejectsLater, pending }, 3):catch(function() end)
+
+			rejectLater(reason)
+			advanceTime()
+			unregister()
+
+			expect(unhandledCount).to.equal(0)
+			expect(pending:getStatus()).to.equal(Promise.Status.Cancelled)
+		end)
+
 		describe("Promise.any", function()
 			it("should return the value directly", function()
 				local p = Promise.any({
@@ -1857,6 +1892,13 @@ return function()
 					Promise.reject(),
 					Promise.reject(),
 				}):getStatus()).to.equal(Promise.Status.Rejected)
+			end)
+
+			it("should reject an empty list", function()
+				local p = Promise.any({})
+				p:catch(function() end)
+
+				expect(p:getStatus()).to.equal(Promise.Status.Rejected)
 			end)
 
 			it("should count cancelled inputs as failures", function()
